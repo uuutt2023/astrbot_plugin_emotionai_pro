@@ -463,7 +463,7 @@ class BackupManager:
             'backup_time': datetime.now().isoformat(),
             'file_count': file_count,
             'data_dir': str(self.data_dir),
-            'plugin_version': '4.4.0'
+            'plugin_version': '4.5.0'
         }
         
         metadata_path = backup_path / 'backup_metadata.json'

@@ -1,4 +1,4 @@
-<h1 align="center">EmotionAI Pro · v4.4.0</h1>
+<h1 align="center">EmotionAI Pro · v4.5.0</h1>
 
 <p align="center">面向 AstrBot 的情感与关系插件，让角色态度随相处自然变化</p>
 
@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/foorgange/astrbot_plugin_emotionai_pro/releases">
-    <img src="https://img.shields.io/badge/Latest_Version-v4.4.0-blue?style=for-the-badge&color=76bad9" alt="Latest Version: v4.4.0">
+    <img src="https://img.shields.io/badge/Latest_Version-v4.5.0-blue?style=for-the-badge&color=76bad9" alt="Latest Version: v4.5.0">
   </a>
   <a href="https://github.com/AstrBotDevs/AstrBot">
     <img src="https://img.shields.io/badge/AstrBot-Plugin-ff69b4?style=for-the-badge" alt="AstrBot Plugin">
