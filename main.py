@@ -37,6 +37,16 @@ from .global_mood import (
 )
 from .image_format_guard import filter_image_urls, filter_unsupported_image_parts
 
+# ADR-0001：四插件记忆/情感协作。
+# 本插件是好感度 / 亲密 / 关系阶段 / 心情的唯一持有者，通过契约里的
+# EmotionContext 对外发布；契约文件与另外三个插件逐字节一致。
+from .core.collab.emotion_provider import EmotionProvider
+from .collab.memory_collab import (
+    REQ_EMOTION_INJECTED_ATTR,
+    collab_enabled,
+    get_collab,
+    publish_emotion_context,
+)
 # 独立的「AI/ai」字样（前后非字母数字）：预编译避免每次调用重复解析
 # 边界用 [A-Za-z0-9] 而非 \w：\w 匹配中文，会漏掉“亲密玩闹的ai伙伴”这类核心场景
 _AI_STANDALONE_RE = re.compile(r'(?<![A-Za-z0-9])AI(?![A-Za-z0-9])', re.IGNORECASE)
@@ -198,6 +208,12 @@ class EmotionAIProPlugin(Star):
         # 后台情感分析任务表（key=user_key；同一用户同时只允许一个在跑）
         self._emotion_update_tasks: Dict[str, asyncio.Task] = {}
 
+        # ADR-0001：向协作注册表登记情感提供者。
+        # 放在最后是因为 provider 会读取 config / cache / user_manager，
+        # 这些都必须在上面初始化完毕。
+        self._collab_emotion_provider: Optional[EmotionProvider] = None
+        self._init_collab_emotion_provider()
+
         logger.info(f"EmotionAI Pro 优化版插件初始化完成")
         logger.info(f"配置: 智能更新={self.config.enable_smart_update}, 辅助LLM={self.config.enable_secondary_llm}")
         logger.info(f"性能: 缓存大小={self.config.cache_max_size}, 分片数=8")
@@ -205,7 +221,28 @@ class EmotionAIProPlugin(Star):
         # 启动时预热缓存 + 预载全局心情
         asyncio.create_task(self._mood_load_once())
         asyncio.create_task(self._warmup_on_start())
-    
+
+    def _init_collab_emotion_provider(self) -> None:
+        """向协作注册表登记情感提供者（ADR-0001）。
+
+        ``collab.enabled=false`` 时**不注册**：此时本插件完全退回单插件
+        行为 —— 既不发布情感上下文，也不因为协作模式改变记忆召回行为。
+
+        登记失败只记一条警告：协作是旁路能力，不能因为它把插件启动
+        整条链路带崩。
+        """
+        try:
+            provider = EmotionProvider(self)
+            if not provider.enabled():
+                logger.info("四插件协作模式未启用（collab.enabled=false），不注册情感提供者")
+                return
+            # 覆盖登记：插件热重载后旧实例已经失效，必须换成本次的新实例
+            get_collab().register_emotion_provider(provider)
+            self._collab_emotion_provider = provider
+            logger.info("已注册情感上下文提供者（四插件协作模式，ADR-0001）")
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"注册情感上下文提供者失败，协作模式不可用: {e}")
+
     async def _warmup_on_start(self):
         """启动时预热"""
         try:
@@ -259,6 +296,8 @@ class EmotionAIProPlugin(Star):
             "emotion_llm_time_budget": "emotion_llm_time_budget",
             "emotion_llm_max_providers": "emotion_llm_max_providers",
             "bot_name": "bot_name",
+            # ADR-0001：四插件记忆/情感协作（嵌套 object）
+            "collab": "collab",
             # v4.1.10：5 个性能参数真正接线。此前它们漏出 base_mapping，
             # 且被下方一段硬编码默认值拍平——WebUI 里改了永远不生效。
             "cache_ttl": "cache_ttl",
@@ -1118,6 +1157,11 @@ class EmotionAIProPlugin(Star):
             state = await self.user_manager.get_user_state(user_key)
             await self.cache.set(f"state_{user_key}", state)
 
+        # ADR-0001：把情感上下文发布给协作层。
+        # 记忆层（LivingMemory priority 200）与决策层（AngelHeart）
+        # 从事件总线读这份上下文，不再各自去猜好感度与心情。
+        await self._publish_collab_emotion_context(event, req)
+
         # v4.1.0：会话边界上下文保鲜（跨会话不继承旧话题，
         # 详见 _apply_context_freshness 注释）
         context_before = len(getattr(req, "contexts", None) or [])
@@ -1194,6 +1238,60 @@ class EmotionAIProPlugin(Star):
         # 原因：流式模式下 ResultDecorateStage 被整体跳过，
         # on_llm_response 里对 completion_text 的过滤不会执行。
         self._install_streaming_filter(event)
+
+    async def _publish_collab_emotion_context(self, event: AstrMessageEvent,
+                                             req: ProviderRequest) -> None:
+        """发布本轮情感上下文（ADR-0001）。
+
+        两条通道（契约 §5.1）：
+
+        - **推送**：写进事件总线（``astrbot.collab.emotion``），
+          同一轮请求里优先级更低的钩子（LivingMemory 200 / AngelHeart）
+          直接读取；
+        - **拉取**：决策发生在请求组装之前时，消费者可从协作注册表
+          主动向本提供者索取。
+
+        失败只记警告：情感上下文是旁路信息，不能因此影响本轮对话。
+        """
+        # 用 getattr 而不是直接取属性：测试里大量用 __new__ 造裸实例，
+        # 未必跑过 __init__（那里才会挂上 provider）。
+        provider = getattr(self, "_collab_emotion_provider", None)
+        if provider is None:
+            return
+        try:
+            if not provider.publish_context():
+                return
+            ctx = await provider(event)
+            if ctx is None:
+                return
+            publish_emotion_context(event, ctx)
+            # 请求级标记：本轮已发布过情感上下文
+            try:
+                setattr(req, REQ_EMOTION_INJECTED_ATTR, True)
+            except Exception:  # noqa: BLE001
+                pass
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"发布情感上下文失败（不影响本轮对话）: {e}")
+
+    def _collab_has_memory_authority(self) -> bool:
+        """是否存在权威记忆源（LivingMemory 已登记记忆服务）。
+
+        ADR-0001 Phase 2 第 10 条：存在权威源时，本插件不再自行召回
+        具体记忆（记忆段落由记忆层统一注入，避免同一段事实被注入两遍），
+        只保留关系统计与最近互动回顾这两块**关系轨迹**；
+        不存在权威源时，行为与引入协作模式之前完全一致（EA 独立可用，
+        自己召回自己的记忆）。
+
+        协作总开关（``collab.enabled``）关掉时一律按「没有权威源」处理：
+        用户既然选择不参与协作，EA 就完整退回单插件行为。
+        """
+        try:
+            if not collab_enabled(getattr(self, "config", None)):
+                return False
+            return bool(get_collab().has_memory_service())
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"读取协作注册表失败，按无权威记忆源处理: {e}")
+            return False
 
     @staticmethod
     def _is_streaming_event(event: AstrMessageEvent) -> bool:
@@ -1629,13 +1727,27 @@ class EmotionAIProPlugin(Star):
                                     query: Optional[str] = None,
                                     record_recall: bool = True,
                                     include_recent: bool = False) -> str:
-        """构建“长期关系统计 + 好感度驱动具体记忆”的注入文本。"""
+        """构建"长期关系统计 + 好感度驱动具体记忆"的注入文本。
+
+        ADR-0001：存在权威记忆源时不再做具体记忆召回，
+        只保留关系统计与最近互动回顾这两块关系轨迹；
+        不存在时行为与协作模式引入前完全一致。
+        """
         memory = getattr(self, "memory_system", None)
         if memory is None:
             return "【长期关系发展轨迹】\n暂无长期互动记录\n"
 
         text: Optional[str] = None
-        use_recall = bool(getattr(self.config, "enable_memory_recall", True))
+        # ADR-0001（Phase 2 第 10 条）：存在权威记忆源时，本插件
+        # 不再做具体记忆召回 —— 记忆段落由记忆层（LivingMemory）统一注入，
+        # 否则同一段事实会在同一轮请求里被注入两遍。
+        # 关系统计（长期关系发展轨迹）与最近互动回顾仍照旧注入：
+        # 那两块是**关系轨迹**，不是长期记忆语义的记忆段落。
+        has_memory_authority = self._collab_has_memory_authority()
+        use_recall = (
+            bool(getattr(self.config, "enable_memory_recall", True))
+            and not has_memory_authority
+        )
         builder = getattr(memory, "build_memory_context", None)
         if use_recall and inspect.iscoroutinefunction(builder):
             try:

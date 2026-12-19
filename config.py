@@ -8,6 +8,19 @@ class PrivacyLevel(int, Enum):
     BASIC = 1  
     DETAILED = 2
 
+class CollabConfig(BaseModel):
+    """四插件记忆/情感协作配置（ADR-0001）
+
+    enabled：是否启用协作模式。关闭后本插件完全退回单插件行为 ——
+    既不发布情感上下文，也不因为协作模式改变自己的记忆召回行为。
+
+    publish_context：是否在请求内**推送**情感上下文。关掉只影响推送
+    这条通道，其它插件仍可按需从协作注册表拉取。
+    """
+    enabled: bool = Field(default=True, description="启用协作模式")
+    publish_context: bool = Field(default=True, description="是否在请求内推送情感上下文")
+
+
 class PluginConfig(BaseModel):
     """插件配置模型"""
     #
@@ -128,6 +141,15 @@ class PluginConfig(BaseModel):
     emotion_llm_time_budget: float = Field(default=45.0, ge=10.0, le=300.0, description="情感分析总时间预算(秒)，预算耗尽即放弃LLM分析，降级为本地兜底")
     emotion_llm_max_providers: int = Field(default=3, ge=1, le=10, description="情感分析预算内最多尝试的provider个数")
     bot_name: Optional[str] = Field(default=None, description="机器人人设名称，留空则首次启动自动从 AstrBot persona 提取")
+    # ADR-0001：四插件记忆/情感协作。
+    #
+    # 用「实例默认值」而不是 default_factory，是为了让 main.py 的
+    # 逐字段回退逻辑能拿到可用的兜底值 —— default_factory 的
+    # model_fields[...].default 是 PydanticUndefined，填回配置里会
+    # 再次触发校验失败，进而整份配置被默认配置覆盖（v4.0.18 修过的坑）。
+    collab: CollabConfig = Field(
+        default=CollabConfig(), description="四插件记忆/情感协作（ADR-0001）"
+    )
     
     # 性能配置
     cache_ttl: int = Field(default=300, description="缓存默认TTL(秒)")

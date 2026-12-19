@@ -85,6 +85,15 @@ class ConfigValidator:
             "emotion_llm_time_budget": {"type": "number", "minimum": 10, "maximum": 300},
             "emotion_llm_max_providers": {"type": "integer", "minimum": 1, "maximum": 10},
             "bot_name": {"type": "string"},
+            # ADR-0001：四插件记忆/情感协作（嵌套 object）
+            "collab": {
+                "type": "object",
+                "properties": {
+                    "enabled": {"type": "boolean"},
+                    "publish_context": {"type": "boolean"},
+                },
+                "additionalProperties": False,
+            },
             "cache_ttl": {"type": "integer", "minimum": 1},
             "cache_max_size": {"type": "integer", "minimum": 10},
             "auto_save_interval": {"type": "integer", "minimum": 1},
@@ -189,6 +198,7 @@ class ConfigValidator:
             "emotion_llm_time_budget": 45.0,
             "emotion_llm_max_providers": 3,
             "bot_name": "",
+            "collab": {"enabled": True, "publish_context": True},
             "cache_ttl": 300,
             "cache_max_size": 1000,
             "auto_save_interval": 60,

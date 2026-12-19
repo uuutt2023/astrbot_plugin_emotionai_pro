@@ -208,11 +208,20 @@ def memory_policy(favor: Any, intimacy: Any = 0,
                   max_items: Optional[int] = None) -> Dict[str, Any]:
     """好感度驱动的记忆策略。
 
+    ⚠️ ADR-0001：返回值语义由「直接生效」改为「**建议值**」。
+    这四个值现在只被放进契约的 ``EmotionContext`` 发布给记忆层，
+    记忆层可以采纳、也可以忽略；本插件不再据此改动其它插件的记忆记录。
+
     返回：
-    - ``max_items``：本轮最多召回几条具体记忆；
-    - ``bias``：positive/neutral/negative，决定召回时的情绪偏置；
-    - ``write_delta``：写入阈值调整量（正数=更难记，负数=更容易记）；
-    - ``per_user_limit``：该用户最多保留多少条长期记忆。
+    - ``max_items``：建议本轮召回几条具体记忆（对应 EmotionContext.
+      ``recall_limit``）；
+    - ``bias``：positive/neutral/negative，召回时的情绪偏置；
+    - ``write_delta``：建议的写入阈值调整量（正数=更难记，负数=更容易记），
+      对应 ``EmotionContext.write_threshold_delta``；
+    - ``per_user_limit``：建议的保留条数上限，对应
+      ``EmotionContext.per_user_limit``。
+
+    函数签名与键名保持不变，以免破坏既有调用点与测试。
     """
     f = _coerce_int(favor)
     i = _coerce_int(intimacy)

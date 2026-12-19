@@ -528,7 +528,13 @@ class EnhancedMemorySystem:
             logger.error(f"修剪长期记忆失败: {e}")
 
     def _per_user_limit(self, favor: Any, intimacy: Any) -> int:
-        """按好感/亲密档位计算单用户保留上限。"""
+        """按好感/亲密档位计算单用户保留上限。
+
+        ⚠️ ADR-0001：这条上限**只作用于本插件自己的**
+        ``InteractionRecord``（好感度演化的计算底座），不再用于裁剪
+        其它插件的记忆保留数量；对外发布的是 ``EmotionContext`` 里的
+        **建议值**，记忆层自行决定采纳与否。
+        """
         try:
             if favor is None:
                 return 50

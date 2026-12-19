@@ -382,5 +382,24 @@
     "type": "int",
     "default": 7,
     "hint": "设置自动备份数据的保留天数"
+  },
+  "collab": {
+    "description": "四插件记忆/情感协作（ADR-0001）",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "启用协作模式",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后本插件作为情感状态的唯一持有者，向记忆层与决策层发布情感上下文；不再自行实现记忆门槛与保留数量。关闭后完全退回单插件行为"
+      },
+      "publish_context": {
+        "description": "是否在请求内推送情感上下文",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后不再把情感上下文写进本轮请求的事件总线，其它插件仍可按需从协作注册表拉取"
+      }
+    },
+    "hint": "四插件记忆/情感协作（ADR-0001）：本插件只发布好感度/亲密/关系阶段/心情，不再替记忆层决定召回条数与保留数量"
   }
 }
