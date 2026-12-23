@@ -96,6 +96,25 @@ except ServiceUnavailableError:
 - 类型存根位于 `contract/emotion-state/__init__.pyi`。
 
 
+<a id="collab-branch"></a>
+
+## 协作分支（跨插件协作锚点）
+
+| 项目 | 值 |
+|---|---|
+| 本仓库协作分支 | `feat/collab-phase1` |
+| 本仓库协作提交 | `9fd260a` feat(service): 提供进程内插件服务 emotion-state（好感度与心情只读快照） |
+| 协作方 self_learning | `uuutt2023/astrbot_plugin_self_learning` @ `feat/collab-phase1`（消费本插件的 `emotion-state`） |
+| 协作方 angel_heart | `uuutt2023/astrbot_plugin_angel_heart` @ `feat/collab-phase1`（提供 `reply-judge`） |
+| 宿主版本要求 | AstrBot ≥ 4.30.4（`@service_contract` / `ctx.service` 属 beta 能力） |
+
+三个仓库统一使用 `feat/collab-phase1` 作为协作分支名。分支重命名不改动历史提交；
+旧分支 `feat/collab-phase1-analysis` 已退役，内容可从 git 历史恢复。
+
+插件 ID 取自 `metadata.yaml` 的 `author/name`，本 fork 保留上游署名，
+因此消费方配置的 provider 仍是 `foorgange/astrbot_plugin_emotionai_pro`（不是 GitHub 账号名）。
+
+
 <a id="quick-start"></a>
 
 ## 快速开始
