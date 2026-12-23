@@ -114,6 +114,11 @@ except ServiceUnavailableError:
 插件 ID 取自 `metadata.yaml` 的 `author/name`，本 fork 保留上游署名，
 因此消费方配置的 provider 仍是 `foorgange/astrbot_plugin_emotionai_pro`（不是 GitHub 账号名）。
 
+协作开发与交接文档：
+
+- [协作开发文档](docs/collab/DEVELOPMENT.md) —— 职责边界、分支与上游关系、协作数据流、服务契约、配置项、测试现状与已知限制。
+- [协作交接文档](docs/collab/HANDOFF.md) —— 当前状态、已完成 / 未完成事项、交接前必须知道的坑、验证清单与跨仓库协作信息。
+
 
 <a id="quick-start"></a>
 
