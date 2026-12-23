@@ -55,6 +55,47 @@
 | **实时心情** | 全 bot 共享心情，随对话变化并随时间平复 |
 | **稳定与隐私** | 后台分析、原子写入、损坏修复、本地存储与隐私级别 |
 
+<a id="plugin-service"></a>
+
+## 插件服务（进程内共享状态）
+
+本插件是好感度 / 亲密度 / 关系阶段 / 全局心情的**唯一持有者**。
+AstrBot 4.30 起，同实例的其它插件可以通过进程内插件服务直接读取这些状态，
+不必再自己维护一份，也不必依赖本插件的内部结构。
+
+服务 ID：`emotion-state`
+
+```python
+from astrbot.api.star import ServiceUnavailableError
+
+try:
+    service = await self.context.service.require(
+        plugin_id="foorgange/astrbot_plugin_emotionai_pro",
+        service_id="emotion-state",
+        timeout=0,
+    )
+    affection = await service.get_affection(user_id, group_id=group_id)
+    mood = await service.get_mood(group_id=group_id)
+except ServiceUnavailableError:
+    affection = {}
+    mood = {}
+```
+
+| 方法 | 参数 | 返回 |
+|---|---|---|
+| `get_affection` | `user_id: str`，`group_id: str = ""`（仅关键字） | `{"affection_level": int, "max_affection": int, "intimacy": int, "stage": str}` |
+| `get_mood` | `group_id: str = ""`（仅关键字） | `{"type": str, "intensity": float, "description": str}` |
+
+说明：
+
+- 服务是**只读**的。好感度与心情的更新仍然只发生在本插件自己的业务链路里。
+- 读取失败时返回空快照（`{}`）而不是抛异常，由调用方回退到自己的数据源。
+- 心情是全局状态，`group_id` 仅用于调用方标注来源，不参与筛选。
+- 需要宿主的插件服务能力（AstrBot 4.30+）。旧版本宿主上本插件照常运行，
+  只是不注册该服务。
+- 类型存根位于 `contract/emotion-state/__init__.pyi`。
+
+
 <a id="quick-start"></a>
 
 ## 快速开始

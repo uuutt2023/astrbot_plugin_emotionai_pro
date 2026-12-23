@@ -222,6 +222,38 @@ class EmotionAIProPlugin(Star):
         asyncio.create_task(self._mood_load_once())
         asyncio.create_task(self._warmup_on_start())
 
+    async def initialize(self) -> None:
+        """AstrBot 初始化钩子。
+
+        宿主在这一步打开插件服务的生命周期作用域，``ctx.service.provide()``
+        只能在这里调用（作用域外调用会抛 RuntimeError）。
+        """
+        self._provide_plugin_services()
+
+    def _provide_plugin_services(self) -> None:
+        """注册进程内插件服务 ``emotion-state``。
+
+        协作方（Self Learning 等）通过 ``ctx.service.require()`` / ``attach()``
+        按服务 ID 取用本插件的好感度与心情快照，避免它们重复维护一份状态。
+
+        兼容处理：``service_contract`` 与 ``ctx.service`` 都是较新的宿主能力，
+        老版本宿主上直接跳过注册（局部 import，不在模块加载期引入依赖）。
+        注册失败只记一条警告 —— 对外服务是旁路能力，不能因为它把插件启动
+        整条链路带崩。
+        """
+        try:
+            service = getattr(self.context, "service", None)
+            if service is None or not hasattr(service, "provide"):
+                logger.info("当前宿主不支持插件服务，跳过 emotion-state 注册")
+                return
+            from .core.emotion_state_service import EmotionStateServiceImpl
+            from .service_protocol import EmotionStateService
+
+            service.provide((EmotionStateService, EmotionStateServiceImpl(self)))
+            logger.info("已提供插件服务 emotion-state（好感度与心情只读快照）")
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"注册插件服务失败（不影响插件运行）: {e}")
+
     def _init_collab_emotion_provider(self) -> None:
         """向协作注册表登记情感提供者（ADR-0001）。
 

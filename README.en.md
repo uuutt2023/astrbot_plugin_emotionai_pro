@@ -57,6 +57,50 @@ It suits group interactions, private companionship, role-play, and story-driven 
 
 <a id="quick-start"></a>
 
+
+<a id="plugin-service"></a>
+
+## Plugin service (in-process shared state)
+
+This plugin is the single owner of affection / intimacy / relationship stage /
+global mood. Since AstrBot 4.30, other plugins in the same instance can read
+those states through the in-process plugin service instead of keeping a second
+copy or depending on this plugin internals.
+
+Service ID: `emotion-state`
+
+```python
+from astrbot.api.star import ServiceUnavailableError
+
+try:
+    service = await self.context.service.require(
+        plugin_id="foorgange/astrbot_plugin_emotionai_pro",
+        service_id="emotion-state",
+        timeout=0,
+    )
+    affection = await service.get_affection(user_id, group_id=group_id)
+    mood = await service.get_mood(group_id=group_id)
+except ServiceUnavailableError:
+    affection = {}
+    mood = {}
+```
+
+| Method | Arguments | Returns |
+|---|---|---|
+| `get_affection` | `user_id: str`, keyword-only `group_id: str = ""` | `{"affection_level": int, "max_affection": int, "intimacy": int, "stage": str}` |
+| `get_mood` | keyword-only `group_id: str = ""` | `{"type": str, "intensity": float, "description": str}` |
+
+Notes:
+
+- The service is **read-only**; affection and mood still change only inside this
+  plugin.
+- A failed read returns an empty snapshot (`{}`) instead of raising, so callers
+  can fall back to their own data source.
+- Mood is global; `group_id` only tells the caller where the snapshot came from.
+- Requires the host plugin-service support (AstrBot 4.30+). Older hosts run the
+  plugin normally, they just do not get the service registered.
+- The type stub lives in `contract/emotion-state/__init__.pyi`.
+
 ## Quick start
 
 ### Requirements

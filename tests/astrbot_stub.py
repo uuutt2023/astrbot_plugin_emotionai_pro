@@ -152,6 +152,46 @@ def _install():
             return cls
         return wrap
 
+    # ---- astrbot.api.star.service_contract ----
+    #
+    # 复刻宿主 astrbot/core/star/service_contract.py 的关键语义：
+    # 小写 kebab-case 校验 + 必须直接继承 Protocol + 只允许公开 async 方法。
+    # 单测要能真正拦住「服务 ID 不合规」「协议写错」这两类错误，
+    # 所以这里不能只做一个 no-op 装饰器。
+    _SERVICE_NAME = __import__("re").compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
+
+    def service_contract(service_id):
+        if not _SERVICE_NAME.fullmatch(service_id):
+            raise ValueError(
+                f"Invalid service name: {service_id!r}. Use lowercase kebab case."
+            )
+
+        def decorate(contract):
+            from typing import Protocol
+
+            if Protocol not in contract.__bases__:
+                raise ValueError(
+                    "Declare a service on a class inheriting directly from Protocol"
+                )
+            methods = [
+                name
+                for name in vars(contract)
+                if not name.startswith("_")
+            ]
+            if not methods:
+                raise ValueError("A service protocol must declare only public async methods")
+            for name in methods:
+                if not __import__("inspect").iscoroutinefunction(vars(contract)[name]):
+                    raise ValueError(
+                        "A service protocol must declare only public async methods"
+                    )
+            setattr(contract, "__astrbot_service_id__", service_id)
+            return contract
+
+        return decorate
+
+    star_mod.service_contract = service_contract
+
     star_mod.Star = Star
     star_mod.StarTools = StarTools
     star_mod.register = register
@@ -240,6 +280,46 @@ def _install():
     api.event = event_mod
     api.star = star_mod
     api.provider = provider_mod
+
+    # ---- aiofiles ----
+    #
+    # storage.py 只用到 aiofiles.open() 的异步上下文管理器（read/write），
+    # 这里给一个最小实现，让依赖它的模块（global_mood / storage）能离线导入。
+    class _AsyncFile:
+        def __init__(self, path, mode="r", encoding="utf-8"):
+            self._path = path
+            self._mode = mode
+            self._encoding = encoding
+            self._fh = None
+
+        async def __aenter__(self):
+            import builtins
+
+            if "b" in self._mode:
+                self._fh = builtins.open(self._path, self._mode)
+            else:
+                self._fh = builtins.open(self._path, self._mode, encoding=self._encoding)
+            return self
+
+        async def __aexit__(self, *exc_info):
+            if self._fh is not None:
+                self._fh.close()
+            return False
+
+        async def read(self):
+            return self._fh.read()
+
+        async def write(self, data):
+            if isinstance(data, str) and "b" in self._mode:
+                data = data.encode(self._encoding)
+            return self._fh.write(data)
+
+    def _aiofiles_open(path, mode="r", encoding="utf-8"):
+        return _AsyncFile(path, mode, encoding)
+
+    aiofiles_mod = types.ModuleType("aiofiles")
+    aiofiles_mod.open = _aiofiles_open
+    sys.modules["aiofiles"] = aiofiles_mod
 
     sys.modules["astrbot"] = types.ModuleType("astrbot")
     sys.modules["astrbot.api"] = api
